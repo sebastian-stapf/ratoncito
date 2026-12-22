@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <link rel="icon" href="data:,">
+  <title>Ratoncito!</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;
+      background:radial-gradient(#fff4 1px,transparent 1.5px) 0 0/24px 24px,#70b5b2;color:#292728;font-family:Georgia,serif}
+    main{text-align:center;width:min(90vw,410px);padding:40px 30px;background:#ffedcd;
+      border:3px solid;border-radius:8px;box-shadow:0 6px #292728,inset 0 0 0 6px #ffedcd,inset 0 0 0 7px #c79769}
+    svg{width:85px;transform:rotate(-8deg)}
+    h1{font-size:clamp(35px,8vw,52px);font-style:italic;letter-spacing:-.05em;margin:12px auto;color:#b93222}
+    p{margin:0 auto;font:500 17px/1.45 system-ui,sans-serif;max-width:31ch}
+    button{color:#fff3dd;background:#292728;border:0;border-radius:32px;padding:12px 24px;margin-top:18px;cursor:pointer;font:italic bold 18px Georgia,serif}
+  </style>
+</head>
+<body>
+  <main>
+    <svg viewBox="0 0 100 74" fill="#ffcf72" stroke="#292728" stroke-width="3" stroke-linejoin="round" aria-hidden="true">
+      <rect x="3" y="5" width="94" height="64" rx="3"/>
+      <path d="M5 67 50 31 95 67M4 7 50 46 96 7" fill="#fff5db"/>
+      <path d="M50 54C17 34 44 24 50 35C58 23 81 36 50 54Z" fill="#cf3a2a"/>
+    </svg>
+    <h1>Ratoncito!</h1>
+    <p id="status" role="status">Open the complete invitation link to play.</p>
+    <button hidden onclick="location.reload()">Try again</button>
+    <noscript>Turn on JavaScript to play.</noscript>
+  </main>
+  <script type="module">
+    const status=document.querySelector('#status')
+    const invite=location.hash.slice(1)
+    window.addEventListener('hashchange',()=>location.reload())
+    async function openInvitation(){
+      if(!invite)return
+      if(!/^[a-zA-Z0-9_-]{43}$/.test(invite)){
+        status.textContent='This link looks incomplete. Open the full invitation, including the part after #.'
+        return
+      }
+      if(!crypto.subtle||!window.DecompressionStream){
+        status.textContent='Open this invitation in a current version of Safari, Chrome, Edge or Firefox.'
+        return
+      }
+      status.textContent='Opening your invitation…'
+      const bytes=Uint8Array.from(atob(invite.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))
+      const key=await crypto.subtle.importKey('raw',bytes,'AES-GCM',false,['decrypt'])
+      async function unlock(name){
+        const response=await fetch('./'+name,{credentials:'omit',referrerPolicy:'no-referrer'})
+        if(!response.ok)throw Error('Download unavailable')
+        const data=new Uint8Array(await response.arrayBuffer())
+        return crypto.subtle.decrypt({name:'AES-GCM',iv:data.subarray(0,12),additionalData:new TextEncoder().encode(name)},key,data.subarray(12))
+      }
+      const compressed=await unlock('game.bin')
+      const stream=new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'))
+      const page=new DOMParser().parseFromString(await new Response(stream).text(),'text/html')
+      const start=page.querySelector('script[type="module"]')
+      start.remove()
+      const art=new Map()
+      window.postcardImage=name=>{
+        if(!/^image-\d+\.bin$/.test(name))throw Error('Unknown image')
+        if(!art.has(name))art.set(name,unlock(name)
+          .then(data=>URL.createObjectURL(new Blob([data],{type:'image/png'})))
+          .catch(error=>{art.delete(name);throw error}))
+        return art.get(name)
+      }
+      page.head.append(document.querySelector('meta[name=referrer]'),document.querySelector('meta[name=robots]'))
+      document.documentElement.replaceChildren(page.head,page.body)
+      const script=document.createElement('script')
+      script.type='module'
+      script.textContent=start.textContent
+      document.body.append(script)
+    }
+    openInvitation().catch(error=>{
+      status.textContent=error.name==='OperationError'?'This invitation did not unlock the game. Check that you copied the whole link.':'The game could not load. Check your connection and try again.'
+      document.querySelector('button').hidden=false
+    })
+  </script>
+</body>
+</html>
